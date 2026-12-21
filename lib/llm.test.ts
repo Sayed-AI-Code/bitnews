@@ -207,6 +207,35 @@ describe("classifyStories", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("drops response items whose url was not in the batch input", async () => {
+    fetchMock.mockResolvedValue(
+      anthropicResponse(
+        classificationText([
+          {
+            url: "https://example.com/story-1",
+            direction: "bullish",
+            impact: "high",
+            reason: "Valid input story",
+            summary: "Was in the batch.",
+          },
+          {
+            url: "https://example.com/hallucinated",
+            direction: "bearish",
+            impact: "high",
+            reason: "Made-up story",
+            summary: "Was never sent to the model.",
+          },
+        ]),
+      ),
+    );
+
+    const result = await classifyStories([rawStory(1)]);
+
+    expect(result.size).toBe(1);
+    expect(result.has("https://example.com/story-1")).toBe(true);
+    expect(result.has("https://example.com/hallucinated")).toBe(false);
+  });
+
   it("ignores response items whose url is missing or not a string", async () => {
     fetchMock.mockResolvedValue(
       anthropicResponse(

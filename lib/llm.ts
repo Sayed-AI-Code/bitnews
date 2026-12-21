@@ -38,9 +38,12 @@ function coerceImpact(value: unknown): Impact {
   return value === "high" || value === "medium" || value === "low" ? value : "low";
 }
 
-function coerceClassification(entry: Record<string, unknown>): { url: string; classification: Classification } | null {
+function coerceClassification(
+  entry: Record<string, unknown>,
+  allowedUrls: ReadonlySet<string>,
+): { url: string; classification: Classification } | null {
   const url = entry.url;
-  if (typeof url !== "string" || url === "") return null;
+  if (typeof url !== "string" || url === "" || !allowedUrls.has(url)) return null;
   return {
     url,
     classification: {
@@ -91,10 +94,11 @@ async function classifyBatch(batch: RawStory[]): Promise<Map<string, Classificat
     const items = extractJsonArray(text);
     if (items === null) return null;
 
+    const allowedUrls = new Set(batch.map((story) => story.url));
     const result = new Map<string, Classification>();
     for (const item of items) {
       if (item == null || typeof item !== "object") continue;
-      const coerced = coerceClassification(item as Record<string, unknown>);
+      const coerced = coerceClassification(item as Record<string, unknown>, allowedUrls);
       if (coerced !== null) result.set(coerced.url, coerced.classification);
     }
     return result;
