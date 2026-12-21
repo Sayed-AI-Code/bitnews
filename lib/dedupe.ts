@@ -28,13 +28,12 @@ const STOPWORDS = new Set([
 ]);
 
 export function titleHash(title: string): string {
-  const words = title
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, " ")
-    .split(/\s+/)
-    .filter((word) => word.length > 0 && !STOPWORDS.has(word));
+  const stripped = title.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ");
+  const words = stripped.split(/\s+/).filter((word) => word.length > 0 && !STOPWORDS.has(word));
 
-  const normalized = words.join(" ");
+  // When every word is a stopword, hashing "" would collapse distinct titles
+  // together; fall back to the punctuation-stripped, whitespace-collapsed original.
+  const normalized = words.length > 0 ? words.join(" ") : stripped.trim().replace(/\s+/g, " ");
 
   // djb2 hash, base36, 8 chars
   let hash = 5381;

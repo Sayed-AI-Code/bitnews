@@ -48,6 +48,10 @@ describe("titleHash", () => {
     expect(titleHash("Bitcoin drops")).toMatch(/^[0-9a-z]{8}$/);
   });
 
+  it("does not collapse distinct stopword-only titles into one hash", () => {
+    expect(titleHash("New Bitcoin")).not.toBe(titleHash("The bitcoin is new"));
+  });
+
   it("is stable across calls", () => {
     expect(titleHash("Bitcoin drops")).toBe(titleHash("Bitcoin drops"));
   });
