@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@vercel/blob": "^3.0.1",
     "dayjs": "^1.11.23",
     "fast-xml-parser": "^5.12.1",
     "next": "16.5.3",
