@@ -1,36 +1,66 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# BitNews — Bitcoin News Tracker
 
-## Getting Started
+BitNews polls Bitcoin news RSS feeds (CoinDesk, Cointelegraph, The Block, Decrypt, Bitcoin Magazine, Google News), uses an LLM to classify stories about news that may move the Bitcoin price, stores everything in Vercel Blob, and pushes matching stories to your phone via [ntfy](https://ntfy.sh). A web UI shows a filterable live feed and a per-day digest.
 
-First, run the development server:
+A scheduled GitHub Actions workflow pings the app's poll endpoint every 30 minutes, keeping the deployed app self-sustaining.
+
+## How it works
+
+- `POST /api/poll` (also accepts `GET`) runs the pipeline: fetch feeds → dedupe against the blob store → LLM-classify new stories → notify ntfy. Requests must carry `Authorization: Bearer $CRON_SECRET`; anything else gets `401`.
+- The UI at `/` shows the feed with filters; `/day/<date>` shows a day's digest.
+
+## Setup
+
+### 1. Deploy to Vercel
+
+Import this repository into Vercel. The app stores stories in [Vercel Blob](https://vercel.com/docs/vercel-blob); add a Blob store to the project and the `BLOB_READ_WRITE_TOKEN` env var is provisioned automatically.
+
+### 2. Set environment variables
+
+In the Vercel project settings (or `.env.local` for local development), set:
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | yes | API key for LLM classification |
+| `NTFY_TOPIC` | yes | ntfy topic to push notifications to (use `bit-news`) |
+| `CRON_SECRET` | yes | Shared secret guarding `/api/poll` |
+| `DAY_TIMEZONE` | no | Timezone for the daily digest grouping (default `America/Detroit`) |
+| `LLM_MODEL` | no | Override the default Anthropic model |
+
+See `.env.example` for a ready-made file.
+
+### 3. Schedule the poll with GitHub Actions
+
+1. Push this repository to GitHub.
+2. In the repo's **Settings → Secrets and variables → Actions**, add:
+   - `APP_URL` — your deployed URL, e.g. `https://<project>.vercel.app`
+   - `CRON_SECRET` — the same secret you set on Vercel
+3. Make sure GitHub Actions is enabled. The workflow in `.github/workflows/poll.yml` runs every 30 minutes and fails the run if the poll endpoint does not return `200`.
+
+### Manual trigger
+
+To poll on demand (outside the schedule):
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+curl -X POST -H "Authorization: Bearer <secret>" $APP_URL/api/poll
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Or in GitHub: **Actions → Poll Bitcoin news → Run workflow**.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Notifications
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Subscribe to the ntfy topic on your phone with the [ntfy app](https://ntfy.sh) or `https://ntfy.sh/<topic>`. Note: the default topic `bit-news` is **public** — anyone could read it or post fake alerts to it. Set `NTFY_TOPIC` to a random, private string if that matters to you.
 
-## Learn More
+### Changing the timezone
 
-To learn more about Next.js, take a look at the following resources:
+The daily grouping timezone is `DAY_TIMEZONE` (default `America/Detroit`). Change it in Vercel's environment variables (and locally in `.env.local`), then redeploy.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Local development
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm install
+cp .env.example .env.local   # fill in your values
+npm run dev
+```
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Tests: `npm test` (vitest). Build: `npm run build`.
