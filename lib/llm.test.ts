@@ -1,0 +1,232 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UNKNOWN_CLASSIFICATION, classifyStories } from "./llm";
+import type { RawStory } from "./types";
+
+const NOW = 1_735_000_000_000;
+
+function rawStory(index: number, overrides: Partial<RawStory> = {}): RawStory {
+  return {
+    url: `https://example.com/story-${index}`,
+    title: `Bitcoin headline number ${index}`,
+    source: "example",
+    publishedAt: NOW - index * 1000,
+    summary: `Raw summary ${index}.`,
+    ...overrides,
+  };
+}
+
+function stories(count: number): RawStory[] {
+  return Array.from({ length: count }, (_, i) => rawStory(i + 1));
+}
+
+function anthropicResponse(text: string, init: ResponseInit = { status: 200 }): Response {
+  return new Response(JSON.stringify({ content: [{ type: "text", text }] }), {
+    status: init.status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function classificationText(items: Record<string, unknown>[]): string {
+  return JSON.stringify(items);
+}
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  process.env.ANTHROPIC_API_KEY = "test-api-key";
+  delete process.env.LLM_MODEL;
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.LLM_MODEL;
+});
+
+describe("UNKNOWN_CLASSIFICATION", () => {
+  it("is the safe fallback shape", () => {
+    expect(UNKNOWN_CLASSIFICATION).toEqual({ direction: "unknown", impact: "low", reason: "", summary: "" });
+  });
+});
+
+describe("classifyStories", () => {
+  it("calls the Anthropic Messages API with the env API key, model, and max_tokens", async () => {
+    fetchMock.mockResolvedValue(anthropicResponse(classificationText([])));
+
+    await classifyStories([rawStory(1)]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("https://api.anthropic.com/v1/messages");
+    const headers = init.headers as Record<string, string>;
+    expect(headers["x-api-key"]).toBe("test-api-key");
+    const body = JSON.parse(init.body as string);
+    expect(body.model).toBe("claude-3-5-haiku-latest");
+    expect(body.max_tokens).toBe(2000);
+    expect(body.messages[0].content).toContain("Bitcoin headline number 1");
+    expect(body.messages[0].content).toContain("https://example.com/story-1");
+  });
+
+  it("honors the LLM_MODEL env override", async () => {
+    process.env.LLM_MODEL = "claude-sonnet-4-5";
+    fetchMock.mockResolvedValue(anthropicResponse(classificationText([])));
+
+    await classifyStories([rawStory(1)]);
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.model).toBe("claude-sonnet-4-5");
+  });
+
+  it("parses a 2-story batch into a Map keyed by URL", async () => {
+    fetchMock.mockResolvedValue(
+      anthropicResponse(
+        classificationText([
+          {
+            url: "https://example.com/story-1",
+            direction: "bullish",
+            impact: "high",
+            reason: "Record ETF inflows",
+            summary: "Spot ETFs saw record inflows.",
+          },
+          {
+            url: "https://example.com/story-2",
+            direction: "bearish",
+            impact: "medium",
+            reason: "Regulator opens probe",
+            summary: "A regulator opened a probe into an exchange.",
+          },
+        ]),
+      ),
+    );
+
+    const result = await classifyStories(stories(2));
+
+    expect(result.size).toBe(2);
+    expect(result.get("https://example.com/story-1")).toEqual({
+      direction: "bullish",
+      impact: "high",
+      reason: "Record ETF inflows",
+      summary: "Spot ETFs saw record inflows.",
+    });
+    expect(result.get("https://example.com/story-2")?.direction).toBe("bearish");
+  });
+
+  it("coerces invalid enum values instead of failing the batch", async () => {
+    fetchMock.mockResolvedValue(
+      anthropicResponse(
+        classificationText([
+          {
+            url: "https://example.com/story-1",
+            direction: "moony",
+            impact: "huge",
+            reason: "Unclear signal",
+            summary: "The direction is unclear.",
+          },
+        ]),
+      ),
+    );
+
+    const result = await classifyStories([rawStory(1)]);
+
+    expect(result.get("https://example.com/story-1")).toEqual({
+      direction: "unknown",
+      impact: "low",
+      reason: "Unclear signal",
+      summary: "The direction is unclear.",
+    });
+  });
+
+  it("omits a malformed-JSON batch while a good batch survives", async () => {
+    fetchMock
+      .mockResolvedValueOnce(anthropicResponse("This is not JSON at all"))
+      .mockResolvedValueOnce(
+        anthropicResponse(
+          classificationText([
+            {
+              url: "https://example.com/story-11",
+              direction: "neutral",
+              impact: "low",
+              reason: "Steady day",
+              summary: "Prices stayed flat.",
+            },
+          ]),
+        ),
+      );
+
+    const result = await classifyStories(stories(11));
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.size).toBe(1);
+    expect(result.has("https://example.com/story-1")).toBe(false);
+    expect(result.get("https://example.com/story-11")).toEqual({
+      direction: "neutral",
+      impact: "low",
+      reason: "Steady day",
+      summary: "Prices stayed flat.",
+    });
+  });
+
+  it("omits a batch on HTTP error without throwing", async () => {
+    fetchMock
+      .mockResolvedValueOnce(anthropicResponse("rate limited", { status: 429 }))
+      .mockResolvedValueOnce(anthropicResponse("boom", { status: 500 }));
+
+    const result = await classifyStories(stories(11));
+
+    expect(result.size).toBe(0);
+  });
+
+  it("splits stories into batches of 10", async () => {
+    fetchMock.mockResolvedValue(anthropicResponse(classificationText([])));
+
+    await classifyStories(stories(25));
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const sizes = fetchMock.mock.calls.map((call) => {
+      const body = JSON.parse(call[1].body as string);
+      return (body.messages[0].content.match(/https:\/\/example\.com\/story-/g) ?? []).length;
+    });
+    expect(sizes).toEqual([10, 10, 5]);
+  });
+
+  it("returns an empty Map without calling fetch for zero stories", async () => {
+    const result = await classifyStories([]);
+
+    expect(result.size).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns an empty Map when the API key is missing", async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+
+    const result = await classifyStories([rawStory(1)]);
+
+    expect(result.size).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores response items whose url is missing or not a string", async () => {
+    fetchMock.mockResolvedValue(
+      anthropicResponse(
+        classificationText([
+          { direction: "bullish", impact: "high", reason: "No url", summary: "Missing url." },
+          { url: 42, direction: "bullish", impact: "high", reason: "Bad url", summary: "Bad url." },
+          {
+            url: "https://example.com/story-1",
+            direction: "bullish",
+            impact: "high",
+            reason: "Fine",
+            summary: "Ok story.",
+          },
+        ]),
+      ),
+    );
+
+    const result = await classifyStories([rawStory(1)]);
+
+    expect(result.size).toBe(1);
+    expect(result.has("https://example.com/story-1")).toBe(true);
+  });
+});
