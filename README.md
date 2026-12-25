@@ -21,11 +21,11 @@ In the Vercel project settings (or `.env.local` for local development), set:
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `ANTHROPIC_API_KEY` | yes | API key for LLM classification |
+| `OPENROUTER_API_KEY` | yes | API key for LLM classification (openrouter.ai) |
 | `NTFY_TOPIC` | yes | ntfy topic to push notifications to (use `bit-news`) |
 | `CRON_SECRET` | yes | Shared secret guarding `/api/poll` |
 | `DAY_TIMEZONE` | no | Timezone for the daily digest grouping (default `America/Detroit`) |
-| `LLM_MODEL` | no | Override the default Anthropic model |
+| `LLM_MODEL` | no | Override the default model (default: nvidia/nemotron-3.5-super-vl:free) |
 
 See `.env.example` for a ready-made file.
 

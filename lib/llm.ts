@@ -7,9 +7,8 @@ export const UNKNOWN_CLASSIFICATION: Classification = {
   summary: "",
 };
 
-const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
-const ANTHROPIC_VERSION = "2023-06-01";
-const DEFAULT_MODEL = "claude-3-5-haiku-latest";
+const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+const DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 const BATCH_SIZE = 10;
 const MAX_TOKENS = 2000;
 export const LLM_TIMEOUT_MS = 30_000;
@@ -69,16 +68,15 @@ function extractJsonArray(text: string): unknown[] | null {
 }
 
 async function classifyBatch(batch: RawStory[]): Promise<Map<string, Classification> | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return null;
 
   try {
-    const response = await fetch(ANTHROPIC_URL, {
+    const response = await fetch(OPENROUTER_URL, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": ANTHROPIC_VERSION,
+        authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
         model: process.env.LLM_MODEL ?? DEFAULT_MODEL,
@@ -89,8 +87,8 @@ async function classifyBatch(batch: RawStory[]): Promise<Map<string, Classificat
     });
     if (!response.ok) return null;
 
-    const data = (await response.json()) as { content?: { text?: unknown }[] };
-    const text = data.content?.[0]?.text;
+    const data = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
+    const text = data.choices?.[0]?.message?.content;
     if (typeof text !== "string") return null;
 
     const items = extractJsonArray(text);

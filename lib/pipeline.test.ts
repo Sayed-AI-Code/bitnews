@@ -176,7 +176,7 @@ describe("runPoll", () => {
     const raw = rawStory();
     const deps = makeDeps({
       fetchFeeds: vi.fn().mockResolvedValue([feedResult("A", [raw])]),
-      classifyStories: vi.fn().mockRejectedValue(new Error("anthropic down")),
+      classifyStories: vi.fn().mockRejectedValue(new Error("openrouter down")),
     });
 
     const summary = await runPoll(deps);

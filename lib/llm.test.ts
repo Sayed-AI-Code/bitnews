@@ -19,11 +19,14 @@ function stories(count: number): RawStory[] {
   return Array.from({ length: count }, (_, i) => rawStory(i + 1));
 }
 
-function anthropicResponse(text: string, init: ResponseInit = { status: 200 }): Response {
-  return new Response(JSON.stringify({ content: [{ type: "text", text }] }), {
-    status: init.status,
-    headers: { "content-type": "application/json" },
-  });
+function openRouterResponse(text: string, init: ResponseInit = { status: 200 }): Response {
+  return new Response(
+    JSON.stringify({ choices: [{ message: { role: "assistant", content: text } }] }),
+    {
+      status: init.status,
+      headers: { "content-type": "application/json" },
+    },
+  );
 }
 
 function classificationText(items: Record<string, unknown>[]): string {
@@ -33,7 +36,7 @@ function classificationText(items: Record<string, unknown>[]): string {
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  process.env.ANTHROPIC_API_KEY = "test-api-key";
+  process.env.OPENROUTER_API_KEY = "test-api-key";
   delete process.env.LLM_MODEL;
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
@@ -41,7 +44,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
   delete process.env.LLM_MODEL;
 });
 
@@ -52,18 +55,18 @@ describe("UNKNOWN_CLASSIFICATION", () => {
 });
 
 describe("classifyStories", () => {
-  it("calls the Anthropic Messages API with the env API key, model, and max_tokens", async () => {
-    fetchMock.mockResolvedValue(anthropicResponse(classificationText([])));
+  it("calls the OpenRouter chat completions API with the env API key, model, and max_tokens", async () => {
+    fetchMock.mockResolvedValue(openRouterResponse(classificationText([])));
 
     await classifyStories([rawStory(1)]);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://api.anthropic.com/v1/messages");
+    expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
     const headers = init.headers as Record<string, string>;
-    expect(headers["x-api-key"]).toBe("test-api-key");
+    expect(headers["authorization"]).toBe("Bearer test-api-key");
     const body = JSON.parse(init.body as string);
-    expect(body.model).toBe("claude-3-5-haiku-latest");
+    expect(body.model).toBe("nvidia/nemotron-3.5-super-vl:free");
     expect(body.max_tokens).toBe(2000);
     expect(body.messages[0].content).toContain("Bitcoin headline number 1");
     expect(body.messages[0].content).toContain("https://example.com/story-1");
@@ -71,7 +74,7 @@ describe("classifyStories", () => {
 
   it("passes a 30s abort timeout signal to fetch", async () => {
     expect(LLM_TIMEOUT_MS).toBe(30_000);
-    fetchMock.mockResolvedValue(anthropicResponse(classificationText([])));
+    fetchMock.mockResolvedValue(openRouterResponse(classificationText([])));
 
     await classifyStories([rawStory(1)]);
 
@@ -80,18 +83,18 @@ describe("classifyStories", () => {
   });
 
   it("honors the LLM_MODEL env override", async () => {
-    process.env.LLM_MODEL = "claude-sonnet-4-5";
-    fetchMock.mockResolvedValue(anthropicResponse(classificationText([])));
+    process.env.LLM_MODEL = "openai/gpt-4o-mini";
+    fetchMock.mockResolvedValue(openRouterResponse(classificationText([])));
 
     await classifyStories([rawStory(1)]);
 
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
-    expect(body.model).toBe("claude-sonnet-4-5");
+    expect(body.model).toBe("openai/gpt-4o-mini");
   });
 
   it("parses a 2-story batch into a Map keyed by URL", async () => {
     fetchMock.mockResolvedValue(
-      anthropicResponse(
+      openRouterResponse(
         classificationText([
           {
             url: "https://example.com/story-1",
@@ -125,7 +128,7 @@ describe("classifyStories", () => {
 
   it("coerces invalid enum values instead of failing the batch", async () => {
     fetchMock.mockResolvedValue(
-      anthropicResponse(
+      openRouterResponse(
         classificationText([
           {
             url: "https://example.com/story-1",
@@ -150,9 +153,9 @@ describe("classifyStories", () => {
 
   it("omits a malformed-JSON batch while a good batch survives", async () => {
     fetchMock
-      .mockResolvedValueOnce(anthropicResponse("This is not JSON at all"))
+      .mockResolvedValueOnce(openRouterResponse("This is not JSON at all"))
       .mockResolvedValueOnce(
-        anthropicResponse(
+        openRouterResponse(
           classificationText([
             {
               url: "https://example.com/story-11",
@@ -180,8 +183,8 @@ describe("classifyStories", () => {
 
   it("omits a batch on HTTP error without throwing", async () => {
     fetchMock
-      .mockResolvedValueOnce(anthropicResponse("rate limited", { status: 429 }))
-      .mockResolvedValueOnce(anthropicResponse("boom", { status: 500 }));
+      .mockResolvedValueOnce(openRouterResponse("rate limited", { status: 429 }))
+      .mockResolvedValueOnce(openRouterResponse("boom", { status: 500 }));
 
     const result = await classifyStories(stories(11));
 
@@ -189,7 +192,7 @@ describe("classifyStories", () => {
   });
 
   it("splits stories into batches of 10", async () => {
-    fetchMock.mockResolvedValue(anthropicResponse(classificationText([])));
+    fetchMock.mockResolvedValue(openRouterResponse(classificationText([])));
 
     await classifyStories(stories(25));
 
@@ -209,7 +212,7 @@ describe("classifyStories", () => {
   });
 
   it("returns an empty Map when the API key is missing", async () => {
-    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.OPENROUTER_API_KEY;
 
     const result = await classifyStories([rawStory(1)]);
 
@@ -219,7 +222,7 @@ describe("classifyStories", () => {
 
   it("drops response items whose url was not in the batch input", async () => {
     fetchMock.mockResolvedValue(
-      anthropicResponse(
+      openRouterResponse(
         classificationText([
           {
             url: "https://example.com/story-1",
@@ -248,7 +251,7 @@ describe("classifyStories", () => {
 
   it("ignores response items whose url is missing or not a string", async () => {
     fetchMock.mockResolvedValue(
-      anthropicResponse(
+      openRouterResponse(
         classificationText([
           { direction: "bullish", impact: "high", reason: "No url", summary: "Missing url." },
           { url: 42, direction: "bullish", impact: "high", reason: "Bad url", summary: "Bad url." },
