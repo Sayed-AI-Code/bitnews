@@ -55,7 +55,7 @@ function makeDeps(overrides: Partial<PipelineDeps> = {}): PipelineDeps {
     loadStories: vi.fn().mockResolvedValue([]),
     saveStories: vi.fn().mockResolvedValue(undefined),
     classifyStories: vi.fn().mockResolvedValue(new Map<string, Classification>()),
-    sendNotification: vi.fn().mockResolvedValue(true),
+    sendNotification: vi.fn().mockResolvedValue("sent"),
     now: vi.fn().mockReturnValue(NOW),
     ...overrides,
   };
@@ -237,11 +237,11 @@ describe("runPoll", () => {
     expect(deps.sendNotification).not.toHaveBeenCalled();
   });
 
-  it("leaves notifiedAt null and warns when the push returns false", async () => {
+  it("leaves notifiedAt null and warns when the push fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const deps = makeDeps({
       fetchFeeds: vi.fn().mockResolvedValue([feedResult("A", [rawStory()])]),
-      sendNotification: vi.fn().mockResolvedValue(false),
+      sendNotification: vi.fn().mockResolvedValue("failed"),
     });
 
     const summary = await runPoll(deps);
@@ -250,6 +250,37 @@ describe("runPoll", () => {
     expect(savedStories(deps)[0][0].notifiedAt).toBeNull();
     expect(warn).toHaveBeenCalledWith(
       "[pipeline] push failed for story: https://example.com/story-1",
+    );
+    warn.mockRestore();
+  });
+
+  it("stops pushing for the run when ntfy rate-limits", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const deps = makeDeps({
+      fetchFeeds: vi.fn().mockResolvedValue([
+        feedResult("A", [
+          rawStory({ url: "https://example.com/1", title: "First bitcoin story" }),
+          rawStory({ url: "https://example.com/2", title: "Second bitcoin story" }),
+          rawStory({ url: "https://example.com/3", title: "Third bitcoin story" }),
+        ]),
+      ]),
+      loadStories: vi.fn().mockResolvedValue([]),
+      sendNotification: vi
+        .fn()
+        .mockResolvedValueOnce("sent")
+        .mockResolvedValueOnce("ratelimited"),
+    });
+
+    const summary = await runPoll(deps);
+
+    expect(summary.notified).toBe(1);
+    const send = deps.sendNotification as ReturnType<typeof vi.fn>;
+    expect(send).toHaveBeenCalledTimes(2);
+    const stored = savedStories(deps)[0];
+    expect(stored.filter((s) => s.notifiedAt !== null)).toHaveLength(1);
+    expect(stored.filter((s) => s.notifiedAt === null)).toHaveLength(2);
+    expect(warn).toHaveBeenCalledWith(
+      "[pipeline] ntfy rate limit hit; deferring remaining pushes to next run",
     );
     warn.mockRestore();
   });

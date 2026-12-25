@@ -61,11 +61,13 @@ export function formatNotification(story: Story): {
   };
 }
 
+export type NotifyResult = "sent" | "ratelimited" | "failed";
+
 export async function sendNotification(
   story: Story,
   topic?: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<boolean> {
+): Promise<NotifyResult> {
   const resolvedTopic = topic ?? process.env.NTFY_TOPIC;
   const { title, body, headers } = formatNotification(story);
 
@@ -79,13 +81,17 @@ export async function sendNotification(
       },
       signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
     });
+    if (res.status === 429) {
+      console.warn(`[notify] ntfy rate-limited (429) for ${resolvedTopic}`);
+      return "ratelimited";
+    }
     if (!res.ok) {
       console.warn(`[notify] ntfy responded HTTP ${res.status} for ${resolvedTopic}`);
-      return false;
+      return "failed";
     }
-    return true;
+    return "sent";
   } catch (err) {
     console.warn(`[notify] push error: ${err instanceof Error ? err.message : String(err)}`);
-    return false;
+    return "failed";
   }
 }

@@ -85,14 +85,24 @@ async function classifyBatch(batch: RawStory[]): Promise<Map<string, Classificat
       }),
       signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => "");
+      console.warn(`[diag] openrouter HTTP ${response.status}: ${errBody.slice(0, 200)}`);
+      return null;
+    }
 
     const data = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
     const text = data.choices?.[0]?.message?.content;
-    if (typeof text !== "string") return null;
+    if (typeof text !== "string") {
+      console.warn(`[diag] openrouter response had no string content: ${JSON.stringify(data).slice(0, 200)}`);
+      return null;
+    }
 
     const items = extractJsonArray(text);
-    if (items === null) return null;
+    if (items === null) {
+      console.warn(`[diag] openrouter content was not a JSON array: ${text.slice(0, 150)}`);
+      return null;
+    }
 
     const allowedUrls = new Set(batch.map((story) => story.url));
     const result = new Map<string, Classification>();
@@ -102,7 +112,8 @@ async function classifyBatch(batch: RawStory[]): Promise<Map<string, Classificat
       if (coerced !== null) result.set(coerced.url, coerced.classification);
     }
     return result;
-  } catch {
+  } catch (err) {
+    console.warn(`[diag] openrouter fetch threw: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
 }

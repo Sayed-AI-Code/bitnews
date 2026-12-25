@@ -114,9 +114,14 @@ export async function runPoll(deps: Partial<PipelineDeps> = {}): Promise<PollSum
       // Small gap between pushes: ntfy.sh rate-limits rapid anonymous posts.
       await new Promise((resolve) => setTimeout(resolve, pushGapMs()));
       const sent = await sendNotificationImpl(story, resolvedTopic);
-      if (sent) {
+      if (sent === "sent") {
         story.notifiedAt = timestamp;
         notified++;
+      } else if (sent === "ratelimited") {
+        // Stop for this run; unpushed stories keep notifiedAt null and go
+        // out on the next scheduled run (newest-first ordering already applied).
+        console.warn("[pipeline] ntfy rate limit hit; deferring remaining pushes to next run");
+        break;
       } else {
         if (notified + notificationsSkipped < 3) {
           console.warn(`[diag] first push failures: topic=${resolvedTopic} story=${story.url}`);

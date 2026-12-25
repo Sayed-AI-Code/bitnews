@@ -150,18 +150,24 @@ describe("sendNotification", () => {
   it("returns true when the response is ok", async () => {
     fetchMock.mockResolvedValue(new Response("", { status: 200 }));
 
-    await expect(sendNotification(story())).resolves.toBe(true);
+    await expect(sendNotification(story())).resolves.toBe("sent");
   });
 
-  it("returns false when the response is a server error", async () => {
+  it("returns failed when the response is a server error", async () => {
     fetchMock.mockResolvedValue(new Response("", { status: 500 }));
 
-    await expect(sendNotification(story())).resolves.toBe(false);
+    await expect(sendNotification(story())).resolves.toBe("failed");
   });
 
-  it("returns false instead of throwing on a network error", async () => {
+  it("returns ratelimited on HTTP 429", async () => {
+    fetchMock.mockResolvedValue(new Response("", { status: 429 }));
+
+    await expect(sendNotification(story())).resolves.toBe("ratelimited");
+  });
+
+  it("returns failed instead of throwing on a network error", async () => {
     fetchMock.mockRejectedValue(new Error("network down"));
 
-    await expect(sendNotification(story())).resolves.toBe(false);
+    await expect(sendNotification(story())).resolves.toBe("failed");
   });
 });
