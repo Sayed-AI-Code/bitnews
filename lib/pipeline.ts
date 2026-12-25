@@ -73,11 +73,16 @@ export async function runPoll(deps: Partial<PipelineDeps> = {}): Promise<PollSum
 
   let classifications = new Map<string, Classification>();
   if (candidates.length > 0) {
+    console.warn(
+      `[diag] OPENROUTER_API_KEY present: ${process.env.OPENROUTER_API_KEY != null}, candidates: ${candidates.length}`,
+    );
     try {
       classifications = await classifyStoriesImpl(candidates);
-    } catch {
+    } catch (err) {
+      console.warn(`[diag] classify threw: ${err instanceof Error ? err.message : String(err)}`);
       classifications = new Map();
     }
+    console.warn(`[diag] classify returned ${classifications.size} classifications`);
   }
 
   let classified = 0;
@@ -106,6 +111,9 @@ export async function runPoll(deps: Partial<PipelineDeps> = {}): Promise<PollSum
         story.notifiedAt = timestamp;
         notified++;
       } else {
+        if (notified + notificationsSkipped < 3) {
+          console.warn(`[diag] first push failures: topic=${resolvedTopic} story=${story.url}`);
+        }
         console.warn(`[pipeline] push failed for story: ${story.url}`);
       }
     }
