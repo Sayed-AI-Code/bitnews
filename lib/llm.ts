@@ -11,7 +11,7 @@ const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 const BATCH_SIZE = 10;
 const MAX_TOKENS = 2000;
-export const LLM_TIMEOUT_MS = 30_000;
+export const LLM_TIMEOUT_MS = 60_000;
 
 export function buildPrompt(stories: RawStory[]): string {
   const lines = stories.map((story) => {
@@ -67,6 +67,21 @@ function extractJsonArray(text: string): unknown[] | null {
   }
 }
 
+// OpenRouter providers return message content either as a plain string or as
+// an array of content blocks ({type: "text", text}); reasoning models also
+// prepend a reasoning field we ignore.
+function extractMessageText(content: unknown): string | null {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    const parts = content
+      .filter((block) => block != null && typeof block === "object" && (block as { type?: unknown }).type === "text")
+      .map((block) => (block as { text?: unknown }).text)
+      .filter((text): text is string => typeof text === "string");
+    if (parts.length > 0) return parts.join("");
+  }
+  return null;
+}
+
 async function classifyBatch(batch: RawStory[]): Promise<Map<string, Classification> | null> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return null;
@@ -91,10 +106,12 @@ async function classifyBatch(batch: RawStory[]): Promise<Map<string, Classificat
       return null;
     }
 
-    const data = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
-    const text = data.choices?.[0]?.message?.content;
-    if (typeof text !== "string") {
-      console.warn(`[diag] openrouter response had no string content: ${JSON.stringify(data).slice(0, 200)}`);
+    const data = (await response.json()) as {
+      choices?: { message?: { content?: unknown } }[];
+    };
+    const text = extractMessageText(data.choices?.[0]?.message?.content);
+    if (text === null) {
+      console.warn(`[diag] openrouter response had no usable content: ${JSON.stringify(data).slice(0, 300)}`);
       return null;
     }
 

@@ -72,14 +72,53 @@ describe("classifyStories", () => {
     expect(body.messages[0].content).toContain("https://example.com/story-1");
   });
 
-  it("passes a 30s abort timeout signal to fetch", async () => {
-    expect(LLM_TIMEOUT_MS).toBe(30_000);
+  it("passes a 60s abort timeout signal to fetch", async () => {
+    expect(LLM_TIMEOUT_MS).toBe(60_000);
     fetchMock.mockResolvedValue(openRouterResponse(classificationText([])));
 
     await classifyStories([rawStory(1)]);
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("parses array-format message content from reasoning providers", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                role: "assistant",
+                reasoning: "thinking...",
+                content: [
+                  { type: "reasoning", text: "ignore me" },
+                  { type: "text", text: classificationText([
+                    {
+                      url: "https://example.com/story-1",
+                      direction: "bullish",
+                      impact: "high",
+                      reason: "Array content",
+                      summary: "Parsed from blocks.",
+                    },
+                  ]) },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const result = await classifyStories([rawStory(1)]);
+
+    expect(result.get("https://example.com/story-1")).toEqual({
+      direction: "bullish",
+      impact: "high",
+      reason: "Array content",
+      summary: "Parsed from blocks.",
+    });
   });
 
   it("honors the LLM_MODEL env override", async () => {
