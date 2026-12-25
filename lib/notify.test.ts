@@ -23,34 +23,41 @@ function story(overrides: Partial<Story> = {}): Story {
 }
 
 describe("formatNotification", () => {
-  it.each<[Direction, Impact, string]>([
-    ["bearish", "high", "🔴 Bearish · High — Bitcoin headline number 1"],
-    ["bearish", "medium", "🔴 Bearish · Medium — Bitcoin headline number 1"],
-    ["bearish", "low", "🔴 Bearish · Low — Bitcoin headline number 1"],
-    ["bullish", "high", "🟢 Bullish · High — Bitcoin headline number 1"],
-    ["bullish", "medium", "🟢 Bullish · Medium — Bitcoin headline number 1"],
-    ["bullish", "low", "🟢 Bullish · Low — Bitcoin headline number 1"],
-    ["neutral", "high", "⚪ Neutral · High — Bitcoin headline number 1"],
-    ["neutral", "medium", "⚪ Neutral · Medium — Bitcoin headline number 1"],
-    ["neutral", "low", "⚪ Neutral · Low — Bitcoin headline number 1"],
-  ])("formats %s/%s titles exactly", (direction, impact, expected) => {
+  it.each<[Direction, Impact, string, string]>([
+    ["bearish", "high", "🔴", "Bearish | High - Bitcoin headline number 1"],
+    ["bearish", "medium", "🔴", "Bearish | Medium - Bitcoin headline number 1"],
+    ["bearish", "low", "🔴", "Bearish | Low - Bitcoin headline number 1"],
+    ["bullish", "high", "🟢", "Bullish | High - Bitcoin headline number 1"],
+    ["bullish", "medium", "🟢", "Bullish | Medium - Bitcoin headline number 1"],
+    ["bullish", "low", "🟢", "Bullish | Low - Bitcoin headline number 1"],
+    ["neutral", "high", "⚪", "Neutral | High - Bitcoin headline number 1"],
+    ["neutral", "medium", "⚪", "Neutral | Medium - Bitcoin headline number 1"],
+    ["neutral", "low", "⚪", "Neutral | Low - Bitcoin headline number 1"],
+  ])("formats %s/%s: ASCII header title, rich body title", (direction, impact, emoji, headerTitle) => {
     const result = formatNotification(story({ direction, impact }));
-    expect(result.title).toBe(expected);
+    expect(result.title).toBe(headerTitle);
+    expect(result.title).toMatch(/^[\x20-\x7E]*$/);
+    expect(result.body.startsWith(`${emoji} `)).toBe(true);
   });
 
   it("formats the unknown direction without an impact word", () => {
     const result = formatNotification(story({ direction: "unknown", impact: "low" }));
-    expect(result.title).toBe("⚪ Unknown — Bitcoin headline number 1");
+    expect(result.title).toBe("Unknown - Bitcoin headline number 1");
+    expect(result.body.startsWith("⚪ Unknown — Bitcoin headline number 1")).toBe(true);
   });
 
-  it("uses the summary plus url as the body", () => {
+  it("uses the rich title plus summary plus url as the body", () => {
     const result = formatNotification(story());
-    expect(result.body).toBe("A one sentence summary.\nhttps://example.com/story-1");
+    expect(result.body).toBe(
+      "🔴 Bearish · High — Bitcoin headline number 1\nA one sentence summary.\nhttps://example.com/story-1",
+    );
   });
 
   it("falls back to (no summary) when the summary is empty", () => {
     const result = formatNotification(story({ summary: "" }));
-    expect(result.body).toBe("(no summary)\nhttps://example.com/story-1");
+    expect(result.body).toBe(
+      "🔴 Bearish · High — Bitcoin headline number 1\n(no summary)\nhttps://example.com/story-1",
+    );
   });
 
   it.each<[Impact, string]>([
@@ -103,11 +110,13 @@ describe("sendNotification", () => {
     expect(url).toBe("https://ntfy.sh/bit-news");
     expect(init.method).toBe("POST");
     const headers = init.headers as Record<string, string>;
-    expect(headers.Title).toBe("🔴 Bearish · High — Bitcoin headline number 1");
+    expect(headers.Title).toBe("Bearish | High - Bitcoin headline number 1");
     expect(headers.Priority).toBe("5");
     expect(headers.Tags).toBe("red_circle");
     expect(headers.Markdown).toBeUndefined();
-    expect(init.body).toBe("A one sentence summary.\nhttps://example.com/story-1");
+    expect(init.body).toBe(
+      "🔴 Bearish · High — Bitcoin headline number 1\nA one sentence summary.\nhttps://example.com/story-1",
+    );
   });
 
   it("passes a 10s abort timeout signal to fetch", async () => {

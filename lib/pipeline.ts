@@ -6,6 +6,11 @@ import type { Classification } from "./types";
 
 export const FEED_TIMEOUT_MS = 15_000;
 export const CLASSIFY_CAP = 50;
+export function pushGapMs(): number {
+  const raw = process.env.PUSH_GAP_MS;
+  const parsed = raw == null ? NaN : Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 250;
+}
 
 export interface PipelineDeps {
   fetchFeeds: typeof fetchFeeds;
@@ -106,6 +111,8 @@ export async function runPoll(deps: Partial<PipelineDeps> = {}): Promise<PollSum
     const timestamp = now();
     for (const story of stored) {
       if (story.notifiedAt !== null) continue;
+      // Small gap between pushes: ntfy.sh rate-limits rapid anonymous posts.
+      await new Promise((resolve) => setTimeout(resolve, pushGapMs()));
       const sent = await sendNotificationImpl(story, resolvedTopic);
       if (sent) {
         story.notifiedAt = timestamp;

@@ -35,13 +35,21 @@ export function formatNotification(story: Story): {
   body: string;
   headers: Record<string, string>;
 } {
-  const title =
+  const richTitle =
     story.direction === "unknown"
       ? `⚪ Unknown — ${story.title}`
       : `${DIRECTION_EMOJI[story.direction]} ${DIRECTION_WORD[story.direction]} · ${IMPACT_WORD[story.impact]} — ${story.title}`;
 
+  // HTTP header values must be ASCII; ntfy rejects (and fetch throws on)
+  // emoji/unicode in the Title header. Keep the header title ASCII and put
+  // the rich title at the top of the body instead.
+  const title = richTitle
+    .replace(/[·—]/g, (ch) => (ch === "·" ? "|" : "-"))
+    .replace(/[^\x20-\x7E]/g, "")
+    .trim();
+
   const summary = story.summary.trim() === "" ? "(no summary)" : story.summary;
-  const body = `${summary}\n${story.url}`;
+  const body = `${richTitle}\n${summary}\n${story.url}`;
 
   return {
     title,
@@ -71,8 +79,13 @@ export async function sendNotification(
       },
       signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
     });
-    return res.ok;
-  } catch {
+    if (!res.ok) {
+      console.warn(`[notify] ntfy responded HTTP ${res.status} for ${resolvedTopic}`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn(`[notify] push error: ${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
 }

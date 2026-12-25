@@ -109,11 +109,20 @@ async function classifyBatch(batch: RawStory[]): Promise<Map<string, Classificat
 
 export async function classifyStories(stories: RawStory[]): Promise<Map<string, Classification>> {
   const result = new Map<string, Classification>();
+  const batches: RawStory[][] = [];
   for (let i = 0; i < stories.length; i += BATCH_SIZE) {
-    const batch = stories.slice(i, i + BATCH_SIZE);
-    const classified = await classifyBatch(batch);
-    if (classified !== null) {
-      for (const [url, classification] of classified) result.set(url, classification);
+    batches.push(stories.slice(i, i + BATCH_SIZE));
+  }
+  // Batches run concurrently (capped) so a slow model doesn't blow the
+  // serverless time budget; per-batch failures still omit silently.
+  const CONCURRENCY = 5;
+  for (let i = 0; i < batches.length; i += CONCURRENCY) {
+    const settled = await Promise.allSettled(
+      batches.slice(i, i + CONCURRENCY).map((batch) => classifyBatch(batch)),
+    );
+    for (const outcome of settled) {
+      if (outcome.status !== "fulfilled" || outcome.value === null) continue;
+      for (const [url, classification] of outcome.value) result.set(url, classification);
     }
   }
   return result;

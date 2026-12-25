@@ -79,11 +79,13 @@ function sentStories(deps: PipelineDeps): Story[] {
 
 beforeEach(() => {
   process.env.NTFY_TOPIC = "bit-news";
+  process.env.PUSH_GAP_MS = "0";
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
   delete process.env.NTFY_TOPIC;
+  delete process.env.PUSH_GAP_MS;
 });
 
 describe("runPoll", () => {
