@@ -67,7 +67,7 @@ describe("classifyStories", () => {
     expect(headers["authorization"]).toBe("Bearer test-api-key");
     const body = JSON.parse(init.body as string);
     expect(body.model).toBe("nvidia/nemotron-3.5-super-vl:free");
-    expect(body.max_tokens).toBe(2000);
+    expect(body.max_tokens).toBe(8000);
     expect(body.messages[0].content).toContain("Bitcoin headline number 1");
     expect(body.messages[0].content).toContain("https://example.com/story-1");
   });

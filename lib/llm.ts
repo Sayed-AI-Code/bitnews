@@ -10,7 +10,9 @@ export const UNKNOWN_CLASSIFICATION: Classification = {
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 const BATCH_SIZE = 10;
-const MAX_TOKENS = 2000;
+// Reasoning models burn tokens on hidden thinking before the answer; 2000
+// truncates them to finish_reason "length" with empty content.
+const MAX_TOKENS = 8000;
 export const LLM_TIMEOUT_MS = 60_000;
 
 export function buildPrompt(stories: RawStory[]): string {
@@ -58,13 +60,49 @@ function coerceClassification(
 function extractJsonArray(text: string): unknown[] | null {
   const start = text.indexOf("[");
   const end = text.lastIndexOf("]");
-  if (start === -1 || end <= start) return null;
-  try {
-    const parsed: unknown = JSON.parse(text.slice(start, end + 1));
-    return Array.isArray(parsed) ? parsed : null;
-  } catch {
-    return null;
+  if (start !== -1 && end > start) {
+    try {
+      const parsed: unknown = JSON.parse(text.slice(start, end + 1));
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      // fall through to per-object recovery
+    }
   }
+  // Recovery: models sometimes emit truncated or malformed arrays. Scan for
+  // top-level {...} objects (string-aware) and parse each independently;
+  // whatever parses cleanly is kept.
+  const objects: unknown[] = [];
+  let depth = 0;
+  let objStart = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") {
+      if (depth === 0) objStart = i;
+      depth++;
+    } else if (ch === "}") {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && objStart !== -1) {
+          try {
+            objects.push(JSON.parse(text.slice(objStart, i + 1)));
+          } catch {
+            // unparseable object; skip
+          }
+          objStart = -1;
+        }
+      }
+    }
+  }
+  return objects.length > 0 ? objects : null;
 }
 
 // OpenRouter providers return message content either as a plain string or as
