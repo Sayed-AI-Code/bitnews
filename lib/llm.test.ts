@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { UNKNOWN_CLASSIFICATION, classifyStories } from "./llm";
+import { LLM_TIMEOUT_MS, UNKNOWN_CLASSIFICATION, classifyStories } from "./llm";
 import type { RawStory } from "./types";
 
 const NOW = 1_735_000_000_000;
@@ -67,6 +67,16 @@ describe("classifyStories", () => {
     expect(body.max_tokens).toBe(2000);
     expect(body.messages[0].content).toContain("Bitcoin headline number 1");
     expect(body.messages[0].content).toContain("https://example.com/story-1");
+  });
+
+  it("passes a 30s abort timeout signal to fetch", async () => {
+    expect(LLM_TIMEOUT_MS).toBe(30_000);
+    fetchMock.mockResolvedValue(anthropicResponse(classificationText([])));
+
+    await classifyStories([rawStory(1)]);
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("honors the LLM_MODEL env override", async () => {

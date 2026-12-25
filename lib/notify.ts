@@ -1,6 +1,7 @@
 import type { Direction, Impact, Story } from "./types";
 
 const NTFY_BASE_URL = "https://ntfy.sh";
+export const NOTIFY_TIMEOUT_MS = 10_000;
 
 const DIRECTION_EMOJI: Record<Direction, string> = {
   bullish: "🟢",
@@ -68,6 +69,7 @@ export async function sendNotification(
         ...headers,
         Title: title,
       },
+      signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
     });
     return res.ok;
   } catch {

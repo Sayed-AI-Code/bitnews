@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { upsertNew } from "./store";
+import { parseStoriesJson, upsertNew } from "./store";
 import { titleHash } from "./dedupe";
 import type { RawStory, Story } from "./types";
 
@@ -136,5 +136,39 @@ describe("upsertNew", () => {
     const stored = [existingStory()];
     upsertNew(stored, [rawStory({ url: "https://example.com/b" })], NOW);
     expect(stored).toHaveLength(1);
+  });
+});
+
+describe("parseStoriesJson", () => {
+  const goodStory = existingStory();
+
+  it("parses an array of valid stories", () => {
+    expect(parseStoriesJson(JSON.stringify([goodStory]))).toEqual([goodStory]);
+  });
+
+  it("returns [] for a non-array payload", () => {
+    expect(parseStoriesJson(JSON.stringify({ stories: [goodStory] }))).toEqual([]);
+    expect(parseStoriesJson(JSON.stringify("stories.json"))).toEqual([]);
+    expect(parseStoriesJson(JSON.stringify(null))).toEqual([]);
+    expect(parseStoriesJson(JSON.stringify(42))).toEqual([]);
+  });
+
+  it("returns [] for malformed JSON", () => {
+    expect(parseStoriesJson("<<<not json")).toEqual([]);
+    expect(parseStoriesJson("")).toEqual([]);
+  });
+
+  it("drops entries that are not story-shaped", () => {
+    const payload = [
+      goodStory,
+      null,
+      "a string",
+      42,
+      { url: "https://example.com/no-date" },
+      { publishedAt: NOW },
+      { url: 123, publishedAt: NOW },
+      { url: "https://example.com/bad-date", publishedAt: "yesterday" },
+    ];
+    expect(parseStoriesJson(JSON.stringify(payload))).toEqual([goodStory]);
   });
 });

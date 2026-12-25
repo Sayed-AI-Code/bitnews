@@ -1,5 +1,7 @@
+import { io } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { StoryCard } from "@/components/StoryCard";
 import { storiesForDay } from "@/lib/day";
 import { loadStories } from "@/lib/store";
@@ -11,23 +13,27 @@ const DAY_TZ = process.env.DAY_TIMEZONE ?? "America/Detroit";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const IMPACT_RANK: Record<Impact, number> = { high: 3, medium: 2, low: 1 };
 
-async function loadStoriesSafely(): Promise<Story[]> {
+async function loadDayStories(): Promise<{ stories: Story[]; failed: boolean }> {
   try {
-    return await loadStories();
+    return { stories: await loadStories(), failed: false };
   } catch {
-    return [];
+    return { stories: [], failed: true };
   }
 }
 
-export default async function DayPage({
-  params,
-}: {
-  params: Promise<{ date: string }>;
-}) {
-  const { date } = await params;
-  if (!DATE_RE.test(date)) notFound();
+async function DayFeed({ date }: { date: string }) {
+  await io();
+  const { stories: all, failed } = await loadDayStories();
 
-  const stories = storiesForDay(await loadStoriesSafely(), date, DAY_TZ).sort(
+  if (failed) {
+    return (
+      <p className="py-12 text-center text-sm text-red-600 dark:text-red-400">
+        Could not load stories from storage. Please try again later.
+      </p>
+    );
+  }
+
+  const stories = storiesForDay(all, date, DAY_TZ).sort(
     (a, b) => b.publishedAt - a.publishedAt,
   );
 
@@ -44,20 +50,8 @@ export default async function DayPage({
   }`;
 
   return (
-    <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8">
-      <header className="mb-6">
-        <Link
-          href="/"
-          className="text-sm text-zinc-500 underline-offset-4 hover:underline dark:text-zinc-400"
-        >
-          ← All stories
-        </Link>
-        <h1 className="mt-2 text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
-          {date}
-        </h1>
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">{header}</p>
-      </header>
-
+    <>
+      <p className="mb-4 text-sm text-zinc-500 dark:text-zinc-400">{header}</p>
       {stories.length === 0 ? (
         <p className="py-12 text-center text-sm text-zinc-500 dark:text-zinc-400">
           No stories for this day.
@@ -77,6 +71,40 @@ export default async function DayPage({
           ))}
         </ul>
       )}
+    </>
+  );
+}
+
+export default async function DayPage({
+  params,
+}: {
+  params: Promise<{ date: string }>;
+}) {
+  const { date } = await params;
+  if (!DATE_RE.test(date)) notFound();
+
+  return (
+    <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8">
+      <header className="mb-6">
+        <Link
+          href="/"
+          className="text-sm text-zinc-500 underline-offset-4 hover:underline dark:text-zinc-400"
+        >
+          ← All stories
+        </Link>
+        <h1 className="mt-2 text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+          {date}
+        </h1>
+      </header>
+      <Suspense
+        fallback={
+          <p className="py-12 text-center text-sm text-zinc-500 dark:text-zinc-400">
+            Loading stories…
+          </p>
+        }
+      >
+        <DayFeed date={date} />
+      </Suspense>
     </main>
   );
 }

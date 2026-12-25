@@ -12,6 +12,7 @@ const ANTHROPIC_VERSION = "2023-06-01";
 const DEFAULT_MODEL = "claude-3-5-haiku-latest";
 const BATCH_SIZE = 10;
 const MAX_TOKENS = 2000;
+export const LLM_TIMEOUT_MS = 30_000;
 
 export function buildPrompt(stories: RawStory[]): string {
   const lines = stories.map((story) => {
@@ -84,6 +85,7 @@ async function classifyBatch(batch: RawStory[]): Promise<Map<string, Classificat
         max_tokens: MAX_TOKENS,
         messages: [{ role: "user", content: buildPrompt(batch) }],
       }),
+      signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
     });
     if (!response.ok) return null;
 

@@ -35,7 +35,7 @@ See `.env.example` for a ready-made file.
 2. In the repo's **Settings → Secrets and variables → Actions**, add:
    - `APP_URL` — your deployed URL, e.g. `https://<project>.vercel.app`
    - `CRON_SECRET` — the same secret you set on Vercel
-3. Make sure GitHub Actions is enabled. The workflow in `.github/workflows/poll.yml` runs every 30 minutes and fails the run if the poll endpoint does not return `200`.
+3. Make sure GitHub Actions is enabled. The workflow in `.github/workflows/poll.yml` runs every 30 minutes and fails the run if the poll endpoint does not return `200`. Concurrent poll runs are serialized by the workflow's `concurrency` group, so overlapping runs queue instead of clobbering each other.
 
 ### Manual trigger
 

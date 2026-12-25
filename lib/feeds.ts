@@ -114,6 +114,7 @@ export function parseFeedXml(xml: string, sourceName: string): RawStory[] {
 export interface FeedResult {
   feed: string;
   stories: RawStory[];
+  ok: boolean;
 }
 
 export async function fetchFeeds(fetchImpl: typeof fetch = fetch): Promise<FeedResult[]> {
@@ -121,11 +122,15 @@ export async function fetchFeeds(fetchImpl: typeof fetch = fetch): Promise<FeedR
     FEEDS.map(async ({ name, url }): Promise<FeedResult> => {
       try {
         const response = await fetchImpl(url);
-        if (!response.ok) return { feed: name, stories: [] };
+        if (!response.ok) {
+          console.warn(`[feeds] ${name}: HTTP ${response.status} for ${url}`);
+          return { feed: name, stories: [], ok: false };
+        }
         const xml = await response.text();
-        return { feed: name, stories: parseFeedXml(xml, name) };
-      } catch {
-        return { feed: name, stories: [] };
+        return { feed: name, stories: parseFeedXml(xml, name), ok: true };
+      } catch (error) {
+        console.warn(`[feeds] ${name}: fetch failed for ${url}:`, error);
+        return { feed: name, stories: [], ok: false };
       }
     })
   );

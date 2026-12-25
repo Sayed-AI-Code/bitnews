@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatNotification, sendNotification } from "./notify";
+import { NOTIFY_TIMEOUT_MS, formatNotification, sendNotification } from "./notify";
 import type { Direction, Impact, Story } from "./types";
 
 const NOW = 1_735_000_000_000;
@@ -108,6 +108,16 @@ describe("sendNotification", () => {
     expect(headers.Tags).toBe("red_circle");
     expect(headers.Markdown).toBeUndefined();
     expect(init.body).toBe("A one sentence summary.\nhttps://example.com/story-1");
+  });
+
+  it("passes a 10s abort timeout signal to fetch", async () => {
+    expect(NOTIFY_TIMEOUT_MS).toBe(10_000);
+    fetchMock.mockResolvedValue(new Response("", { status: 200 }));
+
+    await sendNotification(story());
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("posts to an explicit topic when given", async () => {

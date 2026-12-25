@@ -51,11 +51,9 @@ export async function runPoll(deps: Partial<PipelineDeps> = {}): Promise<PollSum
     topic = process.env.NTFY_TOPIC,
   } = deps;
 
-  // fetchFeeds reports per-feed failures as empty results, so a feed with no
-  // stories (hung, errored, or genuinely empty) counts as failed.
   const results = await fetchFeedsImpl();
-  const feedsOk = results.filter((result) => result.stories.length > 0).length;
-  const feedsFailed = results.length - feedsOk;
+  const feedsOk = results.filter((result) => result.ok).length;
+  const feedsFailed = results.filter((result) => !result.ok).length;
 
   // Upsert per feed so cross-feed duplicates within one run dedupe too.
   let stored = await loadStoriesImpl();
@@ -107,6 +105,8 @@ export async function runPoll(deps: Partial<PipelineDeps> = {}): Promise<PollSum
       if (sent) {
         story.notifiedAt = timestamp;
         notified++;
+      } else {
+        console.warn(`[pipeline] push failed for story: ${story.url}`);
       }
     }
   }

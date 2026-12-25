@@ -4,6 +4,23 @@ import type { RawStory, Story } from "./types";
 const BLOB_PATHNAME = "stories.json";
 const MAX_STORIES = 5000;
 
+export function parseStoriesJson(body: string): Story[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+    (entry): entry is Story =>
+      entry != null &&
+      typeof entry === "object" &&
+      typeof (entry as Story).url === "string" &&
+      typeof (entry as Story).publishedAt === "number",
+  );
+}
+
 export async function loadStories(): Promise<Story[]> {
   const { get } = await import("@vercel/blob");
   const result = await get(BLOB_PATHNAME, { access: "public" });
@@ -12,11 +29,7 @@ export async function loadStories(): Promise<Story[]> {
   const body = await new Response(result.stream).text();
   if (body.trim().length === 0) return [];
 
-  try {
-    return JSON.parse(body) as Story[];
-  } catch {
-    return [];
-  }
+  return parseStoriesJson(body);
 }
 
 export async function saveStories(stories: Story[]): Promise<void> {

@@ -2,6 +2,9 @@ name: Poll Bitcoin news
 on:
   schedule: [{ cron: "*/30 * * * *" }]
   workflow_dispatch:
+concurrency:
+  group: poll
+  cancel-in-progress: false
 jobs:
   poll:
     runs-on: ubuntu-latest

@@ -123,13 +123,15 @@ describe("fetchFeeds", () => {
     const results = await fetchFeeds(fetchImpl);
     expect(results).toHaveLength(FEEDS.length);
     expect(results[0].feed).toBe("CoinDesk");
+    expect(results[0].ok).toBe(true);
     expect(results[0].stories.length).toBeGreaterThan(0);
     expect(results[0].stories[0].source).toBe("CoinDesk");
     expect(results[5].feed).toBe("Google News");
     expect(results[5].stories[0].source).toBe("Google News");
   });
 
-  it("degrades gracefully: a failing feed yields empty stories and never throws", async () => {
+  it("degrades gracefully: a failing feed yields ok:false and empty stories without throwing", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const fetchImpl = vi.fn(async (url: string) => {
       if (url.includes("coindesk")) throw new Error("network down");
       if (url.includes("cointelegraph")) return { ok: false, status: 500, text: async () => "" };
@@ -138,18 +140,24 @@ describe("fetchFeeds", () => {
 
     const results = await fetchFeeds(fetchImpl);
     expect(results).toHaveLength(FEEDS.length);
-    expect(results[0]).toEqual({ feed: "CoinDesk", stories: [] });
-    expect(results[1]).toEqual({ feed: "Cointelegraph", stories: [] });
+    expect(results[0]).toEqual({ feed: "CoinDesk", stories: [], ok: false });
+    expect(results[1]).toEqual({ feed: "Cointelegraph", stories: [], ok: false });
+    expect(results[2].ok).toBe(true);
     expect(results[2].stories.length).toBeGreaterThan(0);
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 
-  it("degrades gracefully: a malformed feed yields empty stories", async () => {
+  it("marks a malformed but fetched feed as ok with empty stories", async () => {
     const fetchImpl = vi.fn(async () => {
       return { ok: true, status: 200, text: async () => "<<<not xml" };
     }) as unknown as typeof fetch;
 
     const results = await fetchFeeds(fetchImpl);
     expect(results).toHaveLength(FEEDS.length);
-    for (const r of results) expect(r.stories).toEqual([]);
+    for (const r of results) {
+      expect(r.stories).toEqual([]);
+      expect(r.ok).toBe(true);
+    }
   });
 });

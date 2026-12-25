@@ -61,8 +61,8 @@ function makeDeps(overrides: Partial<PipelineDeps> = {}): PipelineDeps {
   };
 }
 
-function feedResult(feed: string, stories: RawStory[]) {
-  return { feed, stories };
+function feedResult(feed: string, stories: RawStory[], ok = true) {
+  return { feed, stories, ok };
 }
 
 function savedStories(deps: PipelineDeps): Story[][] {
@@ -104,11 +104,25 @@ describe("runPoll", () => {
     expect(deps.sendNotification).toHaveBeenCalledTimes(1);
   });
 
-  it("completes the run and counts feedsFailed when one feed returns nothing", async () => {
+  it("counts an empty-but-successful feed as ok", async () => {
     const deps = makeDeps({
       fetchFeeds: vi
         .fn()
         .mockResolvedValue([feedResult("A", [rawStory()]), feedResult("B", [])]),
+    });
+
+    const summary = await runPoll(deps);
+
+    expect(summary.feedsOk).toBe(2);
+    expect(summary.feedsFailed).toBe(0);
+    expect(summary.added).toBe(1);
+  });
+
+  it("counts feedsFailed from the ok flag, not from empty stories", async () => {
+    const deps = makeDeps({
+      fetchFeeds: vi
+        .fn()
+        .mockResolvedValue([feedResult("A", [rawStory()]), feedResult("B", [], false)]),
     });
 
     const summary = await runPoll(deps);
@@ -221,7 +235,8 @@ describe("runPoll", () => {
     expect(deps.sendNotification).not.toHaveBeenCalled();
   });
 
-  it("leaves notifiedAt null when the push returns false", async () => {
+  it("leaves notifiedAt null and warns when the push returns false", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const deps = makeDeps({
       fetchFeeds: vi.fn().mockResolvedValue([feedResult("A", [rawStory()])]),
       sendNotification: vi.fn().mockResolvedValue(false),
@@ -231,6 +246,10 @@ describe("runPoll", () => {
 
     expect(summary.notified).toBe(0);
     expect(savedStories(deps)[0][0].notifiedAt).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      "[pipeline] push failed for story: https://example.com/story-1",
+    );
+    warn.mockRestore();
   });
 
   it("adds everything on the first run", async () => {
